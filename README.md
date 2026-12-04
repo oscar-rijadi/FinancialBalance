@@ -246,7 +246,7 @@ flowchart LR
 | `ETF_Stocks_FY_Historical` | Shown as **ETF/Stock Financial Year Historical**. Read-only view of one financial year's stored reconciliation rows, with fourteen totals across the selection and an Excel export. |
 | `ETF_Stocks_Ticker_Historical_Data` | Shown as **ETF/Stock Ticker Historical Data**. Everything on record for one ticker — every purchase, every sale and every distribution or dividend, each in its own table with totals underneath, and its latest price beside the average cost — optionally narrowed to one portfolio and one financial year. Amounts are shown in the ticker's own currency, unconverted. Reads four ETF/stock tables and writes nothing. See [Ticker historical data](#ticker-historical-data). |
 | `ETF_Stocks_Investment_Plan_By_Amount` | Shown as **ETF/Stock Investment Plan by Amount**. Type an amount against each ticker and see what mix that money buys: the share each takes, the total, and the same three diversification pies. Reads `TblETFStocks` and the diversification tables, and writes nothing. |
-| `ETF_Stocks_Forecast_Dividend_Calendar` | Shown as **ETF/Stock Forecast Dividend Calendar**. What the current portfolio is due to pay, month by month, for the next twelve months — worked out from what each holding is worth today and the yield and interval on record, and placed by its payment history. Exports to Excel and to Google Drive. Reads five ETF/stock tables and writes nothing. |
+| `ETF_Stocks_Forecast_Dividend_Calendar` | Shown as **ETF/Stock Forecast Dividend Calendar**. What the current portfolio is due to pay, month by month, for the next twelve months — worked out from what each holding is worth today and the yield and interval on record, and placed by its payment history. Each holding is shown in its own currency, with its Total (AUD) and every total in Australian Dollar. Exports to Excel and to Google Drive. Reads five ETF/stock tables and writes nothing. |
 | `ETF_Stocks_Forecast_Dividend_Allocation` | Shown as **ETF/Stock Forecast Dividend Allocation**. Build a list of tickers and amounts, and see what that money would pay: each ticker's yield, its yearly distribution and its share of the whole, with the totals per year, per month and as one yield. Reads `TblETFStocks` and writes nothing. |
 | `ETF_Stocks_Investment_Plan` | Shown as **ETF/Stock Investment Plan**. Applies an investment plan to an amount of money: what each ticker's share comes to, the same three diversification pies, and an Excel export. |
 | `ETF_Stocks_Investment_Plan_Top_Holdings` | Shown as **ETF/Stock Investment Plan Top Holdings**. Chooses a plan, shows its **Full Ticker** and **Allocation** table, and on **Get Top 10 Holding** looks each ticker up on Yahoo Finance, falling back to Vanguard's own site for a Vanguard ETF Yahoo has no holdings for, to show the ten companies the plan holds most of, through its funds. A ticker can be looked through another fund set as its Look-Through Ticker in ETF/Stock Setup. Exports to Excel. Reads the plan tables and `TblETFStocks`, and writes nothing. See [Investment plan top holdings](#investment-plan-top-holdings). |
@@ -4558,14 +4558,16 @@ would not do.
 
 `Inquiry` ▸ ETF/Stock ▸ ETF/Stock Forecast Dividend Calendar answers one question: **what is
 this portfolio due to pay me, and when.** One row per holding — its **Current Amount** and
-**Yield**, then one column per month for the next twelve, then that holding's total — with a
-totals row along the bottom.
+**Yield**, then one column per month for the next twelve, in the holding's own currency, then
+that holding's **Total (AUD)** — with a totals row along the bottom, in AUD (see
+[Currencies](#currencies-the-holdings-own-totals-in-aud)).
 
 Current Amount and Yield sit in front of the months they produce, so a row that pays an
 unexpected amount can be traced back to the two figures behind it without leaving the row.
 
 **It reads `TblETFStocksPurchase`, `TblETFStocksPrice`, `TblETFStocks`,
-`TblETFStocksDistributionDividend` and `TblETFStocksPortfolioCode`, and writes nothing.**
+`TblETFStocksDistributionDividend`, `TblETFStocksPortfolioCode` and the currency tables
+`TblCurrCode` and `TblCurrRate`, and writes nothing.**
 
 #### Which holdings are in view
 
@@ -4714,16 +4716,42 @@ default rather than its own.
 The note under the grid counts all three cases, alongside a standing reminder of what the
 figures rest on.
 
+#### Currencies: the holding's own, totals in AUD
+
+A holding is shown **in its own currency**, the `Currency` it was bought in, and every
+**total is in Australian Dollar**:
+
+| Figure | Currency |
+| --- | --- |
+| a holding's **Current Amount** and its twelve **months** | its own: SCHD reads `US$454.34`, `US$3.34` a quarter |
+| a holding's **Total (AUD)**, the last column | **AUD**, its twelve months added up in its own currency and then converted. SCHD's US$13.36 reads `$20.14` |
+| the **Total (AUD)** row along the bottom: Current Amount, every month, and the total | **AUD**, each holding's figure converted before it is added, so AUD and USD are never summed as they stand |
+| **Total Investment**, **Total Current Amount**, **Grand Total Dividend** under the grid | **AUD**, each holding's converted first |
+| **Total Unit**, **Yield**, **Grand Total Yield** | not money; Grand Total Yield is AUD over AUD |
+
+Because one grid now holds more than one currency, amounts carry their currency: AUD (or a blank
+`Currency`, which has always meant AUD) reads `$1,234.56`, USD `US$1,234.56`, and anything else
+puts the code after the figure, `1,234.56 EUR`. Before this a US-dollar row and an Australian one
+both read `$`.
+
+The conversion is the one [Portfolio summary](#portfolio-summary) makes: `TblCurrRate` holds IDR per
+unit, so `AUD = amount × rate(currency) ÷ rate(AUD)`, at **this month's rate** for every figure,
+each rate read once per refresh before any data is. A holding is converted out of its purchase
+`Currency`, the currency its row is shown in. A currency with nothing in `TblCurrRate` is counted
+unconverted and named in the note under the grid, not passed off as converted. The note also says
+which figures are in which currency and the rate month.
+
 #### The totals
 
-The per-month totals are a **row inside the grid**, bold on a grey band, rather than twelve
-labels underneath. There is one figure per month and only the grid knows where each month's
-column has ended up, so anything else would have to be kept in step with the column widths
-by hand. It is the one grid in the app that carries its own totals row; every other page
-has few enough totals to put them in labels. **Grand Total Dividend (Next 12 Months)** is
-both the last cell of that row and a label below, and equals the sum of the twelve monthly
-totals. The totals row carries the Current Amount total too, but leaves **Yield** blank:
-a yield is a rate, not something a column of them adds up into.
+The per-month totals are a **row inside the grid**, labelled **Total (AUD)**, bold on a grey band,
+rather than twelve labels underneath. There is one figure per month and only the grid knows where
+each month's column has ended up, so anything else would have to be kept in step with the column
+widths by hand. It is the one grid in the app that carries its own totals row; every other page
+has few enough totals to put them in labels. **Grand Total Dividend (Next 12 Months)** is both the
+last cell of that row and a label below. It is the sum of the **Total (AUD)** column, so it is in
+AUD; the twelve monthly totals, also converted, add up to it within a cent or so of rounding. The
+totals row carries the Current Amount total too, in AUD, but leaves **Yield** blank: a yield is a
+rate, not something a column of them adds up into.
 
 **Grand Total Yield** is the last of the five labels:
 

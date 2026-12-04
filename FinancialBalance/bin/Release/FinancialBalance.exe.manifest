@@ -42,14 +42,14 @@
     </dependentAssembly>
   </dependency>
   <dependency>
-    <dependentAssembly dependencyType="install" allowDelayedBinding="true" codebase="FinancialBalance.exe" size="1210880">
+    <dependentAssembly dependencyType="install" allowDelayedBinding="true" codebase="FinancialBalance.exe" size="1212416">
       <assemblyIdentity name="FinancialBalance" version="1.0.0.7" language="neutral" processorArchitecture="x86" />
       <hash>
         <dsig:Transforms>
           <dsig:Transform Algorithm="urn:schemas-microsoft-com:HashTransforms.Identity" />
         </dsig:Transforms>
         <dsig:DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha256" />
-        <dsig:DigestValue>aW0ns9/6c1p1xh093o3HTm8CzY6e+/7AVI2d52ia6ME=</dsig:DigestValue>
+        <dsig:DigestValue>Wg88C/4tF2DmrgaSvef1h9gz014gzAhRvUJLy/3PwXw=</dsig:DigestValue>
       </hash>
     </dependentAssembly>
   </dependency>

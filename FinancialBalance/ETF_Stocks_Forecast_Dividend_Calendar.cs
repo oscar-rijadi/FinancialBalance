@@ -118,27 +118,141 @@ namespace FinancialBalance
             }
         }
 
-        private bool Is_Dollar(string parCurr)
-        {
-            if (parCurr == null)
-            {
-                return false;
-            }
-            string TmpCurr = parCurr.Trim().ToUpper();
-            return (TmpCurr == "AUD" || TmpCurr == "USD");
-        }
-
+        //A holding's own figures stay in its own currency while every total is in AUD, so one
+        //grid holds both - and a bare "$" would leave US and Australian dollars looking alike.
+        //AUD (or nothing said, which has always meant AUD) takes "$", USD "US$", and any other
+        //currency is written after the figure: "1,234.56 EUR".
         private string Money(double parValue, string parCurr)
         {
-            if (!Is_Dollar(parCurr))
+            string TmpCurr = (parCurr == null ? "" : parCurr.Trim().ToUpper());
+            string TmpSign = (parValue < 0 ? "-" : "");
+            string TmpAmt = Mdl1.FormatAmt(Math.Abs(parValue));
+            if (TmpCurr == "" || TmpCurr == PageCurr)
             {
-                return Mdl1.FormatAmt(parValue);
+                return TmpSign + "$" + TmpAmt;
             }
-            if (parValue < 0)
+            if (TmpCurr == "USD")
             {
-                return "-$" + Mdl1.FormatAmt(Math.Abs(parValue));
+                return TmpSign + "US$" + TmpAmt;
             }
-            return "$" + Mdl1.FormatAmt(parValue);
+            return TmpSign + TmpAmt + " " + TmpCurr;
+        }
+
+        //---- into Australian Dollar -------------------------------------------------
+        //
+        //The same conversion ETF/Stock Portfolio Summary makes.  TblCurrRate holds IDR per one
+        //unit, so a figure reaches AUD by way of the rupiah:
+        //
+        //    AUD = amount x rate(currency) / rate(AUD)
+        //
+        //at today's month's rate for every figure.  Only the totals are converted: each
+        //holding's months stay in the currency it was bought in.
+        private const string PageCurr = "AUD";
+
+        private Dictionary<string, double> RateCache = new Dictionary<string, double>();
+        private Dictionary<string, bool> RateKnown = new Dictionary<string, bool>();
+        private List<string> NoRate = new List<string>();
+        private string RateMonth = "";
+
+        //Every rate a refresh could want, read before a single row of data is: the page converts
+        //inside its loops, and the shared connection will not stand a second open reader.
+        private void Begin_Rates()
+        {
+            RateCache.Clear();
+            RateKnown.Clear();
+            NoRate.Clear();
+            RateMonth = DateTime.Now.ToString("yyyyMM");
+
+            List<string> Codes = new List<string>();
+            Codes.Add(PageCurr);
+            Mdl1.Ssql = "select Curr_Code from TblCurrCode order by Curr_Code";
+            OleDbCommand cmd = new OleDbCommand(Mdl1.Ssql, Mdl1.conn);
+            OleDbDataReader reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                string TmpCode = (reader["Curr_Code"] == DBNull.Value ? "" : reader["Curr_Code"].ToString().Trim().ToUpper());
+                if (TmpCode != "" && !Codes.Contains(TmpCode))
+                {
+                    Codes.Add(TmpCode);
+                }
+            }
+            reader.Close();
+
+            for (int i = 0; i < Codes.Count; i++)
+            {
+                Load_Rate(Codes[i]);
+            }
+        }
+
+        //GetCurrRate answers 1 for a currency it has never heard of, so whether TblCurrRate
+        //holds anything for it is asked separately - that is what lets the page say a figure
+        //went unconverted instead of passing it off as converted.
+        private void Load_Rate(string parCurr)
+        {
+            if (RateCache.ContainsKey(parCurr))
+            {
+                return;
+            }
+            if (parCurr == "IDR")
+            {
+                //the pivot itself - one rupiah to the rupiah, and never a row to read
+                RateCache[parCurr] = 1;
+                RateKnown[parCurr] = true;
+                return;
+            }
+
+            bool Known = Has_Rate(parCurr);
+            double TmpRate = (Known ? Mdl1.GetCurrRate(parCurr, RateMonth) : 1);
+            RateCache[parCurr] = (TmpRate <= 0 ? 1 : TmpRate);
+            RateKnown[parCurr] = Known;
+        }
+
+        private bool Has_Rate(string parCurr)
+        {
+            bool Found = false;
+            Mdl1.Ssql = "select top 1 Curr_Date from TblCurrRate where Curr_Code = '" + parCurr + "'";
+            OleDbCommand cmd = new OleDbCommand(Mdl1.Ssql, Mdl1.conn);
+            OleDbDataReader reader = cmd.ExecuteReader();
+            Found = reader.Read();
+            reader.Close();
+            return Found;
+        }
+
+        //Nothing here reads the database: every rate it can answer with was loaded beforehand.
+        private double Rate_Of(string parCurr)
+        {
+            string strCurr = (parCurr == null ? "" : parCurr.Trim().ToUpper());
+            if (strCurr == "")
+            {
+                strCurr = PageCurr;
+            }
+
+            if (RateCache.ContainsKey(strCurr))
+            {
+                if (!RateKnown[strCurr] && !NoRate.Contains(strCurr))
+                {
+                    NoRate.Add(strCurr);
+                }
+                return RateCache[strCurr];
+            }
+
+            //a currency on a row but not in Currency Setup, so there can be no rate for it either
+            if (!NoRate.Contains(strCurr))
+            {
+                NoRate.Add(strCurr);
+            }
+            return 1;
+        }
+
+        private double To_AUD(double parAmount, string parCurr)
+        {
+            string strCurr = (parCurr == null ? "" : parCurr.Trim().ToUpper());
+            //nothing said is taken as already being in AUD
+            if (strCurr == "" || strCurr == PageCurr)
+            {
+                return parAmount;
+            }
+            return parAmount * Rate_Of(strCurr) / Rate_Of(PageCurr);
         }
 
         private double Read_Double(object parValue)
@@ -387,7 +501,8 @@ namespace FinancialBalance
                 gvForecast.Columns[i + 3].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
             }
 
-            gvForecast.Columns[15].Name = "Total";
+            //the one column in AUD on every row, whatever the holding's own currency
+            gvForecast.Columns[15].Name = "Total (AUD)";
             gvForecast.Columns[15].FillWeight = 80;
             gvForecast.Columns[15].HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleRight;
             gvForecast.Columns[15].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
@@ -400,6 +515,7 @@ namespace FinancialBalance
             try
             {
                 Clear_Grid();
+                Begin_Rates();
 
                 string TmpFlagCode = null;
                 int idx = CmbPortfolio.SelectedIndex;
@@ -442,6 +558,8 @@ namespace FinancialBalance
                 }
                 reader.Close();
 
+                //Every total is in AUD: each holding's figure is converted out of its own
+                //currency before it is added, so AUD and USD are never summed as they stand.
                 double TotalUnit = 0;
                 double TotalInvestment = 0;
                 double TotalCurrent = 0;
@@ -451,16 +569,11 @@ namespace FinancialBalance
                 int Actual = 0;
                 int Unpriced = 0;
                 int Guessed = 0;
-                bool AllDollar = true;
 
                 for (int i = 0; i < Tickers.Count; i++)
                 {
                     TotalUnit += TotUnits[i];
-                    TotalInvestment += TotInvs[i];
-                    if (!Is_Dollar(Currs[i]))
-                    {
-                        AllDollar = false;
-                    }
+                    TotalInvestment += To_AUD(TotInvs[i], Currs[i]);
 
                     //the yield is quoted against the market price, so that is what it is
                     //applied to - an unpriced holding therefore cannot be forecast at all
@@ -470,7 +583,7 @@ namespace FinancialBalance
                     if (Priced)
                     {
                         TmpCurrent = Math.Round(TotUnits[i] * TmpPrice, 2);
-                        TotalCurrent += TmpCurrent;
+                        TotalCurrent += To_AUD(TmpCurrent, Currs[i]);
                     }
 
                     double TmpYield = 0;
@@ -543,10 +656,13 @@ namespace FinancialBalance
                         double TmpCell = (TmpPaid[m] > 0 ? TmpPaid[m] : TmpRow[m]);
                         row[m + 3] = (TmpCell == 0 ? "" : Money(TmpCell, Currs[i]));
                         TmpRowTotal += TmpCell;
-                        MonthTotals[m] += TmpCell;
+                        MonthTotals[m] += To_AUD(TmpCell, Currs[i]);
                     }
-                    row[15] = Money(TmpRowTotal, Currs[i]);
-                    GrandTotal += TmpRowTotal;
+                    //the months stay in the holding's own currency; its total is the one
+                    //figure on the row turned into AUD, so the column adds up across currencies
+                    double TmpRowTotalAud = Math.Round(To_AUD(TmpRowTotal, Currs[i]), 2);
+                    row[15] = Money(TmpRowTotalAud, PageCurr);
+                    GrandTotal += TmpRowTotalAud;
                     gvForecast.Rows.Add(row);
 
                     //a recorded figure is not a forecast, and the difference matters when the
@@ -562,14 +678,15 @@ namespace FinancialBalance
                     }
                 }
 
-                string TmpCurr = (Tickers.Count > 0 && AllDollar ? "AUD" : "");
+                string TmpCurr = PageCurr;
 
                 //A totals row inside the grid rather than twelve labels underneath: there is one
                 //figure per month, and only the grid knows where each month's column has ended up.
+                //Every figure in it is AUD, the holdings' own currencies converted first.
                 if (Tickers.Count > 0)
                 {
                     string[] totals = new string[16];
-                    totals[0] = "Total";
+                    totals[0] = "Total (AUD)";
                     totals[1] = Money(TotalCurrent, TmpCurr);
                     //a yield is a rate, not something a column of them can be added up into
                     totals[2] = "";
@@ -593,7 +710,8 @@ namespace FinancialBalance
                 LblGrand.Text = Money(GrandTotal, TmpCurr);
 
                 //against what the holdings cost, as asked - so this is a yield on cost, and
-                //reads lower than the per-ticker yields, which are quoted on today's price
+                //reads lower than the per-ticker yields, which are quoted on today's price.
+                //Both sides are AUD, so it is a ratio of two figures in one currency.
                 double TmpGrandYield = 0;
                 if (TotalInvestment > 0)
                 {
@@ -647,6 +765,16 @@ namespace FinancialBalance
                 TmpText = TmpText + "   -   " + parActual.ToString()
                     + " month(s) shown in blue are already recorded in ETF/Stock"
                     + " Distribution/Dividend, not forecast.";
+            }
+
+            //which figures are in which currency, since the grid now carries both
+            TmpText = TmpText + "   -   Current Amount and the months are in each holding's own currency;"
+                + " Total (AUD), the Total (AUD) row and the figures above are in Australian Dollar, at "
+                + DateTime.Now.ToString("MMM yyyy", new CultureInfo("en-AU")) + " rates.";
+            if (NoRate.Count > 0)
+            {
+                TmpText = TmpText + "  No currency rate on record for "
+                        + String.Join(", ", NoRate.ToArray()) + ", counted unconverted.";
             }
             LblBasis.Text = TmpText;
         }
