@@ -169,7 +169,7 @@
             this.LblCurrency.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(0)))), ((int)(((byte)(0)))), ((int)(((byte)(192)))));
             this.LblCurrency.Location = new System.Drawing.Point(500, 96);
             this.LblCurrency.Name = "LblCurrency";
-            this.LblCurrency.Size = new System.Drawing.Size(420, 22);
+            this.LblCurrency.Size = new System.Drawing.Size(420, 50);
             this.LblCurrency.TabIndex = 24;
             this.LblCurrency.Text = "All amounts are in Australian Dollar (AUD)";
             //

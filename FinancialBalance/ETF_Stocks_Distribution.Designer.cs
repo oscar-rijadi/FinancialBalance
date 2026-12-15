@@ -77,6 +77,10 @@
             this.txtAmountPerUnit = new System.Windows.Forms.TextBox();
             this.Label9 = new System.Windows.Forms.Label();
             this.txtTotalAmount = new System.Windows.Forms.TextBox();
+            this.LblTaxWithheld = new System.Windows.Forms.Label();
+            this.txtTaxWithheld = new System.Windows.Forms.TextBox();
+            this.LblTotalAmountAud = new System.Windows.Forms.Label();
+            this.txtTotalAmountAud = new System.Windows.Forms.TextBox();
             this.chkDrip = new System.Windows.Forms.CheckBox();
             this.CmdCreate = new System.Windows.Forms.Button();
             this.CmdUpdate = new System.Windows.Forms.Button();
@@ -567,15 +571,63 @@
             this.txtTotalAmount.TextAlign = System.Windows.Forms.HorizontalAlignment.Right;
             this.txtTotalAmount.KeyPress += new System.Windows.Forms.KeyPressEventHandler(this.Number_KeyPress);
             //
+            // LblTaxWithheld
+            //
+            this.LblTaxWithheld.BackColor = System.Drawing.Color.Transparent;
+            this.LblTaxWithheld.Font = new System.Drawing.Font("Arial", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.LblTaxWithheld.ForeColor = System.Drawing.Color.Black;
+            this.LblTaxWithheld.Location = new System.Drawing.Point(19, 552);
+            this.LblTaxWithheld.Name = "LblTaxWithheld";
+            this.LblTaxWithheld.Size = new System.Drawing.Size(120, 22);
+            this.LblTaxWithheld.TabIndex = 30;
+            this.LblTaxWithheld.Text = "Tax Withheld";
+            //
+            // txtTaxWithheld
+            //
+            this.txtTaxWithheld.BackColor = System.Drawing.SystemColors.Window;
+            this.txtTaxWithheld.Font = new System.Drawing.Font("Arial", 8F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.txtTaxWithheld.ForeColor = System.Drawing.SystemColors.WindowText;
+            this.txtTaxWithheld.Location = new System.Drawing.Point(145, 552);
+            this.txtTaxWithheld.MaxLength = 20;
+            this.txtTaxWithheld.Name = "txtTaxWithheld";
+            this.txtTaxWithheld.Size = new System.Drawing.Size(157, 20);
+            this.txtTaxWithheld.TabIndex = 31;
+            this.txtTaxWithheld.TextAlign = System.Windows.Forms.HorizontalAlignment.Right;
+            this.txtTaxWithheld.KeyPress += new System.Windows.Forms.KeyPressEventHandler(this.Number_KeyPress);
+            //
+            // LblTotalAmountAud
+            //
+            this.LblTotalAmountAud.BackColor = System.Drawing.Color.Transparent;
+            this.LblTotalAmountAud.Font = new System.Drawing.Font("Arial", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.LblTotalAmountAud.ForeColor = System.Drawing.Color.Black;
+            this.LblTotalAmountAud.Location = new System.Drawing.Point(19, 582);
+            this.LblTotalAmountAud.Name = "LblTotalAmountAud";
+            this.LblTotalAmountAud.Size = new System.Drawing.Size(125, 22);
+            this.LblTotalAmountAud.TabIndex = 32;
+            this.LblTotalAmountAud.Text = "Total Amount (AUD)";
+            //
+            // txtTotalAmountAud
+            //
+            this.txtTotalAmountAud.BackColor = System.Drawing.SystemColors.Window;
+            this.txtTotalAmountAud.Font = new System.Drawing.Font("Arial", 8F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.txtTotalAmountAud.ForeColor = System.Drawing.SystemColors.WindowText;
+            this.txtTotalAmountAud.Location = new System.Drawing.Point(145, 582);
+            this.txtTotalAmountAud.MaxLength = 20;
+            this.txtTotalAmountAud.Name = "txtTotalAmountAud";
+            this.txtTotalAmountAud.Size = new System.Drawing.Size(157, 20);
+            this.txtTotalAmountAud.TabIndex = 33;
+            this.txtTotalAmountAud.TextAlign = System.Windows.Forms.HorizontalAlignment.Right;
+            this.txtTotalAmountAud.KeyPress += new System.Windows.Forms.KeyPressEventHandler(this.Number_KeyPress);
+            //
             // chkDrip
             //
             this.chkDrip.BackColor = System.Drawing.Color.Transparent;
             this.chkDrip.Font = new System.Drawing.Font("Arial", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.chkDrip.ForeColor = System.Drawing.Color.Black;
-            this.chkDrip.Location = new System.Drawing.Point(145, 550);
+            this.chkDrip.Location = new System.Drawing.Point(145, 610);
             this.chkDrip.Name = "chkDrip";
             this.chkDrip.Size = new System.Drawing.Size(100, 22);
-            this.chkDrip.TabIndex = 30;
+            this.chkDrip.TabIndex = 34;
             this.chkDrip.Text = "Reinvested";
             this.chkDrip.UseVisualStyleBackColor = false;
             //
@@ -584,10 +636,10 @@
             this.CmdCreate.BackColor = System.Drawing.SystemColors.Control;
             this.CmdCreate.Font = new System.Drawing.Font("Arial", 8F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.CmdCreate.ForeColor = System.Drawing.SystemColors.ControlText;
-            this.CmdCreate.Location = new System.Drawing.Point(145, 582);
+            this.CmdCreate.Location = new System.Drawing.Point(145, 642);
             this.CmdCreate.Name = "CmdCreate";
             this.CmdCreate.Size = new System.Drawing.Size(85, 27);
-            this.CmdCreate.TabIndex = 31;
+            this.CmdCreate.TabIndex = 35;
             this.CmdCreate.Text = "&Add";
             this.CmdCreate.UseVisualStyleBackColor = false;
             this.CmdCreate.Click += new System.EventHandler(this.CmdCreate_Click);
@@ -597,10 +649,10 @@
             this.CmdUpdate.BackColor = System.Drawing.SystemColors.Control;
             this.CmdUpdate.Font = new System.Drawing.Font("Arial", 8F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.CmdUpdate.ForeColor = System.Drawing.SystemColors.ControlText;
-            this.CmdUpdate.Location = new System.Drawing.Point(240, 582);
+            this.CmdUpdate.Location = new System.Drawing.Point(240, 642);
             this.CmdUpdate.Name = "CmdUpdate";
             this.CmdUpdate.Size = new System.Drawing.Size(85, 27);
-            this.CmdUpdate.TabIndex = 32;
+            this.CmdUpdate.TabIndex = 36;
             this.CmdUpdate.Text = "&Update";
             this.CmdUpdate.UseVisualStyleBackColor = false;
             this.CmdUpdate.Click += new System.EventHandler(this.CmdUpdate_Click);
@@ -610,10 +662,10 @@
             this.CmdDel.BackColor = System.Drawing.SystemColors.Control;
             this.CmdDel.Font = new System.Drawing.Font("Arial", 8F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.CmdDel.ForeColor = System.Drawing.SystemColors.ControlText;
-            this.CmdDel.Location = new System.Drawing.Point(335, 582);
+            this.CmdDel.Location = new System.Drawing.Point(335, 642);
             this.CmdDel.Name = "CmdDel";
             this.CmdDel.Size = new System.Drawing.Size(85, 27);
-            this.CmdDel.TabIndex = 33;
+            this.CmdDel.TabIndex = 37;
             this.CmdDel.Text = "&Delete";
             this.CmdDel.UseVisualStyleBackColor = false;
             this.CmdDel.Click += new System.EventHandler(this.CmdDel_Click);
@@ -623,10 +675,10 @@
             this.CmdClear.BackColor = System.Drawing.SystemColors.Control;
             this.CmdClear.Font = new System.Drawing.Font("Arial", 8F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.CmdClear.ForeColor = System.Drawing.SystemColors.ControlText;
-            this.CmdClear.Location = new System.Drawing.Point(430, 582);
+            this.CmdClear.Location = new System.Drawing.Point(430, 642);
             this.CmdClear.Name = "CmdClear";
             this.CmdClear.Size = new System.Drawing.Size(85, 27);
-            this.CmdClear.TabIndex = 34;
+            this.CmdClear.TabIndex = 38;
             this.CmdClear.Text = "&Clear";
             this.CmdClear.UseVisualStyleBackColor = false;
             this.CmdClear.Click += new System.EventHandler(this.CmdClear_Click);
@@ -636,10 +688,10 @@
             this.CmdBack.BackColor = System.Drawing.SystemColors.Control;
             this.CmdBack.Font = new System.Drawing.Font("Arial", 8F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.CmdBack.ForeColor = System.Drawing.SystemColors.ControlText;
-            this.CmdBack.Location = new System.Drawing.Point(884, 582);
+            this.CmdBack.Location = new System.Drawing.Point(884, 642);
             this.CmdBack.Name = "CmdBack";
             this.CmdBack.Size = new System.Drawing.Size(85, 27);
-            this.CmdBack.TabIndex = 35;
+            this.CmdBack.TabIndex = 39;
             this.CmdBack.Text = "&Back";
             this.CmdBack.UseVisualStyleBackColor = false;
             this.CmdBack.Click += new System.EventHandler(this.CmdBack_Click);
@@ -650,7 +702,7 @@
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(255)))), ((int)(((byte)(247)))), ((int)(((byte)(238)))));
             this.CancelButton = this.CmdBack;
-            this.ClientSize = new System.Drawing.Size(1000, 625);
+            this.ClientSize = new System.Drawing.Size(1000, 685);
             this.ControlBox = false;
             this.Controls.Add(this.CmdBack);
             this.Controls.Add(this.CmdClear);
@@ -658,6 +710,10 @@
             this.Controls.Add(this.CmdUpdate);
             this.Controls.Add(this.CmdCreate);
             this.Controls.Add(this.chkDrip);
+            this.Controls.Add(this.txtTotalAmountAud);
+            this.Controls.Add(this.LblTotalAmountAud);
+            this.Controls.Add(this.txtTaxWithheld);
+            this.Controls.Add(this.LblTaxWithheld);
             this.Controls.Add(this.txtTotalAmount);
             this.Controls.Add(this.Label9);
             this.Controls.Add(this.txtAmountPerUnit);
@@ -754,6 +810,10 @@
         public System.Windows.Forms.TextBox txtAmountPerUnit;
         public System.Windows.Forms.Label Label9;
         public System.Windows.Forms.TextBox txtTotalAmount;
+        public System.Windows.Forms.Label LblTaxWithheld;
+        public System.Windows.Forms.TextBox txtTaxWithheld;
+        public System.Windows.Forms.Label LblTotalAmountAud;
+        public System.Windows.Forms.TextBox txtTotalAmountAud;
         public System.Windows.Forms.CheckBox chkDrip;
         public System.Windows.Forms.Button CmdCreate;
         public System.Windows.Forms.Button CmdUpdate;

@@ -767,9 +767,12 @@ namespace FinancialBalance
         //
         //priceLast is the last traded price.  The payload carries no timestamp of any kind, and
         //neither does any other endpoint on this API - price-history, prices, intraday-prices
-        //and price-chart are all 404 - so the date is today.  This is the latest price rather
-        //than a historical one, and the table is keyed per day, so fetching twice in a day
-        //updates the row rather than adding a second.
+        //and price-chart are all 404, and key-statistics has only the previous close and the
+        //distribution dates.  So the day the price belongs to is asked elsewhere: see
+        //ASX_Trade_Date.  It used to be today's date, which filed Friday's close under Saturday
+        //and again under Sunday, under Monday before the open, and under any public holiday.
+        //The table is keyed per day, so fetching twice in a trading day updates the row rather
+        //than adding a second.
         //
         //Nothing in the payload names a currency either.  The ASX quotes in Australian dollars,
         //so that is what is recorded, rather than leaving it for Resolve_Currency to guess at.
@@ -811,7 +814,7 @@ namespace FinancialBalance
                 //the figures come back in full binary precision - JPEQ answers 62.300000000000004
                 parPrice = Math.Round(parPrice, 2);
                 parCurrency = "AUD";
-                parDate = DateTime.Now.ToString("yyyyMMdd");
+                parDate = ASX_Trade_Date(parCode);
                 return true;
             }
             catch (WebException ex)
@@ -834,6 +837,102 @@ namespace FinancialBalance
                 parError = ex.Message;
                 return false;
             }
+        }
+
+        //The day an ASX price was traded on.  Yahoo carries the time of the last trade for the
+        //same listing as regularMarketTime, with the exchange's offset beside it, so that is read
+        //through Exchange_Day the same way a Yahoo price is dated: Friday's close fetched on a
+        //Saturday comes out as Friday, a holiday Monday's as the Friday before it.  Only the
+        //date is taken from Yahoo; the price stays the exchange's own.
+        //
+        //PMGOLD.AX is the case Yahoo cannot answer - its regularMarketTime is 0, the same
+        //broken quote that keeps its price from being taken off Yahoo - and Yahoo can be
+        //unreachable.  Either way the day is worked out instead, by ASX_Session_Date.
+        private string ASX_Trade_Date(string parCode)
+        {
+            try
+            {
+                ServicePointManager.SecurityProtocol = ServicePointManager.SecurityProtocol | SecurityProtocolType.Tls12;
+
+                string Url = "https://query1.finance.yahoo.com/v8/finance/chart/"
+                           + Uri.EscapeDataString(parCode + ".AX") + "?interval=1d&range=5d";
+
+                string Json;
+                using (WebClient Client = new WebClient())
+                {
+                    Client.Headers.Add("User-Agent", "Mozilla/5.0");
+                    Json = Client.DownloadString(Url);
+                }
+
+                long TmpWhen = 0;
+                Match TimeMatch = Regex.Match(Json, "\"regularMarketTime\"\\s*:\\s*([0-9]+)");
+                if (TimeMatch.Success)
+                {
+                    long.TryParse(TimeMatch.Groups[1].Value, out TmpWhen);
+                }
+
+                if (TmpWhen > 0)
+                {
+                    int TmpOffset;
+                    Match OffsetMatch = Regex.Match(Json, "\"gmtoffset\"\\s*:\\s*(-?[0-9]+)");
+                    if (OffsetMatch.Success && int.TryParse(OffsetMatch.Groups[1].Value, NumberStyles.Integer,
+                                                            CultureInfo.InvariantCulture, out TmpOffset))
+                    {
+                        return Exchange_Day(TmpWhen, true, TmpOffset);
+                    }
+                    //no offset named: the ASX's own clock is the next best thing to read it by
+                    return Sydney_Time(DateTimeOffset.FromUnixTimeSeconds(TmpWhen).UtcDateTime)
+                               .ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+                }
+            }
+            catch (Exception)
+            {
+                //no answer to read a date from - worked out below instead
+            }
+            return ASX_Session_Date();
+        }
+
+        //A UTC moment as the time in Sydney, daylight saving included.  The Windows zone is
+        //"AUS Eastern Standard Time", which carries both AEST and AEDT; a machine without it
+        //falls back on its own clock, which for this application is Australian anyway.
+        private DateTime Sydney_Time(DateTime parUtc)
+        {
+            try
+            {
+                return TimeZoneInfo.ConvertTimeFromUtc(parUtc, TimeZoneInfo.FindSystemTimeZoneById("AUS Eastern Standard Time"));
+            }
+            catch (Exception)
+            {
+                return parUtc.ToLocalTime();
+            }
+        }
+
+        //The ASX's most recent trading day, worked out from the calendar when there is no trade
+        //time to read: today in Sydney on a weekday once the market has opened at 10:00, the
+        //weekday before it until then, and Friday all weekend.  It knows nothing of public
+        //holidays - a price fetched on one is dated that day - which is why it is only the
+        //fallback.
+        private string ASX_Session_Date()
+        {
+            return ASX_Session_Date(Sydney_Time(DateTime.UtcNow));
+        }
+
+        //the same, for a given moment in Sydney - kept apart so the rule can be checked against
+        //any day without waiting for one
+        private string ASX_Session_Date(DateTime parSydneyNow)
+        {
+            DateTime TmpNow = parSydneyNow;
+            DateTime TmpDay = TmpNow.Date;
+            bool Weekday = (TmpDay.DayOfWeek != DayOfWeek.Saturday && TmpDay.DayOfWeek != DayOfWeek.Sunday);
+            if (Weekday && TmpNow.TimeOfDay < new TimeSpan(10, 0, 0))
+            {
+                TmpDay = TmpDay.AddDays(-1);
+            }
+            while (TmpDay.DayOfWeek == DayOfWeek.Saturday || TmpDay.DayOfWeek == DayOfWeek.Sunday)
+            {
+                TmpDay = TmpDay.AddDays(-1);
+            }
+            return TmpDay.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         }
 
         //A holding on the Australian exchange, by the suffix ETF/Stock Setup builds into the

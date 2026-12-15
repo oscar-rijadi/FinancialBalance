@@ -27,6 +27,8 @@ namespace FinancialBalance
         string OrgEntitledUnit;
         string OrgAmountPerUnit;
         string OrgTotalAmount;
+        string OrgTaxWithheld;
+        string OrgTotalAmountAud;
         string OrgIsDrip;
 
         public ETF_Stocks_Distribution()
@@ -401,11 +403,12 @@ namespace FinancialBalance
         private void Clear_Grid()
         {
             gvDist.Columns.Clear();
-            gvDist.ColumnCount = 8;
+            gvDist.ColumnCount = 9;
             string[] names = new string[] { "Pay Date", "Full Ticker", "Portfolio Code", "Currency",
-                                            "Entitled Unit", "Amount Per Unit", "Total Amount", "Reinvested" };
-            int[] weights = new int[] { 13, 13, 12, 9, 13, 14, 14, 7 };
-            for (int i = 0; i < 8; i++)
+                                            "Entitled Unit", "Amount Per Unit", "Total Amount",
+                                            "Total Amount (AUD)", "Reinvested" };
+            int[] weights = new int[] { 12, 12, 11, 8, 12, 13, 13, 13, 7 };
+            for (int i = 0; i < 9; i++)
             {
                 gvDist.Columns[i].Name = names[i];
                 gvDist.Columns[i].FillWeight = weights[i];
@@ -414,7 +417,7 @@ namespace FinancialBalance
                     gvDist.Columns[i].HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleLeft;
                     gvDist.Columns[i].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
                 }
-                else if (i <= 3 || i == 7)
+                else if (i <= 3 || i == 8)
                 {
                     gvDist.Columns[i].HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleCenter;
                     gvDist.Columns[i].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
@@ -430,7 +433,8 @@ namespace FinancialBalance
         private string Select_Rows()
         {
             return "select Pay_Date, Full_Ticker, [Portfolio_Code], [Currency], [Entitled_Unit],"
-                 + " [Amount_Per_Unit], [Total_Amount], [Is_Reinvested] from TblETFStocksDistributionDividend"
+                 + " [Amount_Per_Unit], [Total_Amount], [Tax_Withheld], [Total_Amount_In_AUD], [Is_Reinvested]"
+                 + " from TblETFStocksDistributionDividend"
                  + " where Full_Ticker = '" + CmbFilterTicker.Text.Trim() + "'"
                  + " and [Portfolio_Code] = '" + CmbFilterPortfolio.Text.Trim() + "'"
                  + " order by Pay_Date Desc";
@@ -460,6 +464,7 @@ namespace FinancialBalance
                         Read_Double(reader["Entitled_Unit"]).ToString("#,##0.0000"),
                         Read_Double(reader["Amount_Per_Unit"]).ToString("#,##0.0000"),
                         Mdl1.FormatAmt(Read_Double(reader["Total_Amount"])),
+                        Mdl1.FormatAmt(Read_Double(reader["Total_Amount_In_AUD"])),
                         (reader["Is_Reinvested"].ToString().Trim() == "True" ? "Y" : "N") });
                 }
                 reader.Close();
@@ -512,6 +517,8 @@ namespace FinancialBalance
                     OrgEntitledUnit = Sql_Num(reader["Entitled_Unit"], 4);
                     OrgAmountPerUnit = Sql_Num(reader["Amount_Per_Unit"], 4);
                     OrgTotalAmount = Sql_Num(reader["Total_Amount"], 2);
+                    OrgTaxWithheld = Sql_Num(reader["Tax_Withheld"], 2);
+                    OrgTotalAmountAud = Sql_Num(reader["Total_Amount_In_AUD"], 2);
                     OrgIsDrip = (reader["Is_Reinvested"].ToString().Trim() == "True" ? "True" : "False");
                     Found = true;
                     break;
@@ -546,6 +553,10 @@ namespace FinancialBalance
             txtEntitledUnit.Text = (OrgEntitledUnit == null ? "0.0000" : OrgEntitledUnit);
             txtAmountPerUnit.Text = (OrgAmountPerUnit == null ? "0.0000" : OrgAmountPerUnit);
             txtTotalAmount.Text = (OrgTotalAmount == null ? "0.00" : OrgTotalAmount);
+            //a row saved before these two fields existed holds nothing in Tax_Withheld, which
+            //reads as nil; Total_Amount_In_AUD was filled from Total_Amount when it was added
+            txtTaxWithheld.Text = (OrgTaxWithheld == null ? "0.00" : OrgTaxWithheld);
+            txtTotalAmountAud.Text = (OrgTotalAmountAud == null ? "0.00" : OrgTotalAmountAud);
             chkDrip.Checked = (OrgIsDrip == "True");
             Filling = false;
 
@@ -565,8 +576,10 @@ namespace FinancialBalance
             }
         }
 
-        //Total Amount is derived from the two boxes above it, but stays editable - a manual
-        //figure stands until one of those two changes again, which is what re-derives it.
+        //Total Amount and Total Amount (AUD) are both derived from Entitled Unit and Amount Per
+        //Unit, but stay editable - a manual figure stands until one of those two changes again,
+        //which is what re-derives them.  The AUD box starts as the same product so a payment in
+        //AUD needs nothing more; one in another currency has its AUD figure typed over it.
         private void Amount_TextChanged(object sender, EventArgs e)
         {
             if (Filling)
@@ -583,8 +596,10 @@ namespace FinancialBalance
             double.TryParse(txtEntitledUnit.Text.Trim(), out TmpUnit);
             double.TryParse(txtAmountPerUnit.Text.Trim(), out TmpPerUnit);
 
+            string TmpTotal = Math.Round(TmpUnit * TmpPerUnit, 2).ToString("0.00", CultureInfo.InvariantCulture);
             Filling = true;
-            txtTotalAmount.Text = Math.Round(TmpUnit * TmpPerUnit, 2).ToString("0.00", CultureInfo.InvariantCulture);
+            txtTotalAmount.Text = TmpTotal;
+            txtTotalAmountAud.Text = TmpTotal;
             Filling = false;
         }
 
@@ -620,11 +635,14 @@ namespace FinancialBalance
             return true;
         }
 
-        private bool Validate_Entry(out decimal parEntitledUnit, out decimal parAmountPerUnit, out decimal parTotalAmount)
+        private bool Validate_Entry(out decimal parEntitledUnit, out decimal parAmountPerUnit, out decimal parTotalAmount,
+                                    out decimal parTaxWithheld, out decimal parTotalAmountAud)
         {
             parEntitledUnit = 0;
             parAmountPerUnit = 0;
             parTotalAmount = 0;
+            parTaxWithheld = 0;
+            parTotalAmountAud = 0;
 
             if (CmbFullTicker.Text.Trim() == "")
             {
@@ -658,6 +676,14 @@ namespace FinancialBalance
             {
                 return false;
             }
+            if (!Valid_Amount(txtTaxWithheld.Text, 2, "Tax Withheld", out parTaxWithheld))
+            {
+                return false;
+            }
+            if (!Valid_Amount(txtTotalAmountAud.Text, 2, "Total Amount (AUD)", out parTotalAmountAud))
+            {
+                return false;
+            }
             return true;
         }
 
@@ -679,6 +705,8 @@ namespace FinancialBalance
                  + Where_Col("[Entitled_Unit]", OrgEntitledUnit)
                  + Where_Col("[Amount_Per_Unit]", OrgAmountPerUnit)
                  + Where_Col("[Total_Amount]", OrgTotalAmount)
+                 + Where_Col("[Tax_Withheld]", OrgTaxWithheld)
+                 + Where_Col("[Total_Amount_In_AUD]", OrgTotalAmountAud)
                  + " and [Is_Reinvested] = " + OrgIsDrip;
         }
 
@@ -731,6 +759,8 @@ namespace FinancialBalance
             txtEntitledUnit.Text = "0.0000";
             txtAmountPerUnit.Text = "0.0000";
             txtTotalAmount.Text = "0.00";
+            txtTaxWithheld.Text = "0.00";
+            txtTotalAmountAud.Text = "0.00";
             chkDrip.Checked = false;
             Filling = false;
 
@@ -754,14 +784,18 @@ namespace FinancialBalance
                 decimal TmpEntitledUnit;
                 decimal TmpAmountPerUnit;
                 decimal TmpTotalAmount;
+                decimal TmpTaxWithheld;
+                decimal TmpTotalAmountAud;
 
-                if (!Validate_Entry(out TmpEntitledUnit, out TmpAmountPerUnit, out TmpTotalAmount))
+                if (!Validate_Entry(out TmpEntitledUnit, out TmpAmountPerUnit, out TmpTotalAmount,
+                                    out TmpTaxWithheld, out TmpTotalAmountAud))
                 {
                     return;
                 }
 
                 Mdl1.Ssql = "Insert into TblETFStocksDistributionDividend (Pay_Date, Full_Ticker, [Portfolio_Code],"
-                          + " [Currency], [Entitled_Unit], [Amount_Per_Unit], [Total_Amount], [Is_Reinvested]) values ("
+                          + " [Currency], [Entitled_Unit], [Amount_Per_Unit], [Total_Amount], [Tax_Withheld],"
+                          + " [Total_Amount_In_AUD], [Is_Reinvested]) values ("
                           + "'" + Get_Pay_Date() + "', "
                           + "'" + CmbFullTicker.Text.Trim() + "', "
                           + "'" + CmbPortfolio.Text.Trim() + "', "
@@ -769,6 +803,8 @@ namespace FinancialBalance
                           + Num(TmpEntitledUnit, 4) + ", "
                           + Num(TmpAmountPerUnit, 4) + ", "
                           + Num(TmpTotalAmount, 2) + ", "
+                          + Num(TmpTaxWithheld, 2) + ", "
+                          + Num(TmpTotalAmountAud, 2) + ", "
                           + (chkDrip.Checked ? "True" : "False") + ")";
                 OleDbCommand cmd = new OleDbCommand(Mdl1.Ssql, Mdl1.conn);
                 cmd.ExecuteNonQuery();
@@ -811,13 +847,16 @@ namespace FinancialBalance
                 decimal TmpEntitledUnit;
                 decimal TmpAmountPerUnit;
                 decimal TmpTotalAmount;
+                decimal TmpTaxWithheld;
+                decimal TmpTotalAmountAud;
 
                 if (!RowSelected)
                 {
                     MessageBox.Show("Please select a payment in the table first !", "Error Message");
                     return;
                 }
-                if (!Validate_Entry(out TmpEntitledUnit, out TmpAmountPerUnit, out TmpTotalAmount))
+                if (!Validate_Entry(out TmpEntitledUnit, out TmpAmountPerUnit, out TmpTotalAmount,
+                                    out TmpTaxWithheld, out TmpTotalAmountAud))
                 {
                     return;
                 }
@@ -834,6 +873,8 @@ namespace FinancialBalance
                           + "[Entitled_Unit] = " + Num(TmpEntitledUnit, 4) + ", "
                           + "[Amount_Per_Unit] = " + Num(TmpAmountPerUnit, 4) + ", "
                           + "[Total_Amount] = " + Num(TmpTotalAmount, 2) + ", "
+                          + "[Tax_Withheld] = " + Num(TmpTaxWithheld, 2) + ", "
+                          + "[Total_Amount_In_AUD] = " + Num(TmpTotalAmountAud, 2) + ", "
                           + "[Is_Reinvested] = " + (chkDrip.Checked ? "True" : "False")
                           + Where_Original();
                 OleDbCommand cmd = new OleDbCommand(Mdl1.Ssql, Mdl1.conn);

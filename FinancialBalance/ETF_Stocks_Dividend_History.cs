@@ -440,8 +440,9 @@ namespace FinancialBalance
 
         private void Show_Page_Currency()
         {
-            LblCurrency.Text = "All amounts are in Australian Dollar (" + PageCurr + "), at "
-                             + DateTime.Now.ToString("MMM yyyy", new CultureInfo("en-AU")) + " rates";
+            //payments at the AUD recorded against each one; what was put in converted at today's rate
+            LblCurrency.Text = "All amounts are in Australian Dollar (" + PageCurr + "): payments as recorded in AUD,"
+                             + " investment at " + DateTime.Now.ToString("MMM yyyy", new CultureInfo("en-AU")) + " rates";
         }
 
         private string Format_Date(string parYyyyMMdd)
@@ -660,13 +661,26 @@ namespace FinancialBalance
         //What each holding has paid, split by whether it was taken as cash or put straight back
         //in.  A payment against a ticker never bought in this selection is passed over for the
         //same reason a stray sale is.
+        //
+        //A payment is counted at Total_Amount_In_AUD, the AUD figure recorded against it on
+        //ETF/Stock Distribution/Dividend, as it stands - not converted again at today's rate.
+        //Only a row with nothing in that column (none should, since it was filled from
+        //Total_Amount when it was added and the page always saves it) falls back on converting
+        //Total_Amount, so such a payment is still counted rather than read as nil.  The two
+        //parts are summed apart in one read: the AUD part needs no rate, the fallback part is
+        //grouped by currency so each group is converted out of what it is actually in.
+        private const string AudOrNull = "IIf(IsNull([Total_Amount_In_AUD]), 0, [Total_Amount_In_AUD])";
+        private const string RawIfNoAud = "IIf(IsNull([Total_Amount_In_AUD]), [Total_Amount], 0)";
+
         private void Add_Payments(Dictionary<string, Holding> parIndex)
         {
-            //grouped by currency as well, so each group is converted out of what it is actually in
             Mdl1.Ssql = "select [Portfolio_Code], Full_Ticker, [Currency],"
-                      + " Sum([Total_Amount]) as TotAll,"
-                      + " Sum(IIf([Is_Reinvested] = True, [Total_Amount], 0)) as TotYes,"
-                      + " Sum(IIf([Is_Reinvested] = True, 0, [Total_Amount])) as TotNo"
+                      + " Sum(" + AudOrNull + ") as AudAll,"
+                      + " Sum(IIf([Is_Reinvested] = True, " + AudOrNull + ", 0)) as AudYes,"
+                      + " Sum(IIf([Is_Reinvested] = True, 0, " + AudOrNull + ")) as AudNo,"
+                      + " Sum(" + RawIfNoAud + ") as RawAll,"
+                      + " Sum(IIf([Is_Reinvested] = True, " + RawIfNoAud + ", 0)) as RawYes,"
+                      + " Sum(IIf([Is_Reinvested] = True, 0, " + RawIfNoAud + ")) as RawNo"
                       + " from TblETFStocksDistributionDividend"
                       + " where 1 = 1" + Portfolio_Filter() + Ticker_Filter() + Upto_Filter("Pay_Date")
                       + " group by [Portfolio_Code], Full_Ticker, [Currency]";
@@ -678,12 +692,23 @@ namespace FinancialBalance
                 if (Find_Holding(parIndex, reader, out TmpHolding))
                 {
                     string TmpCurr = Read_Text(reader["Currency"]);
-                    TmpHolding.PaidAll += To_AUD(Read_Double(reader["TotAll"]), TmpCurr);
-                    TmpHolding.PaidYes += To_AUD(Read_Double(reader["TotYes"]), TmpCurr);
-                    TmpHolding.PaidNo += To_AUD(Read_Double(reader["TotNo"]), TmpCurr);
+                    TmpHolding.PaidAll += Read_Double(reader["AudAll"]) + To_AUD(Read_Double(reader["RawAll"]), TmpCurr);
+                    TmpHolding.PaidYes += Read_Double(reader["AudYes"]) + To_AUD(Read_Double(reader["RawYes"]), TmpCurr);
+                    TmpHolding.PaidNo += Read_Double(reader["AudNo"]) + To_AUD(Read_Double(reader["RawNo"]), TmpCurr);
                 }
             }
             reader.Close();
+        }
+
+        //One payment in AUD: its Total_Amount_In_AUD as recorded, or, failing that, Total_Amount
+        //converted out of its own currency.  Nothing here reads the database.
+        private double Payment_AUD(OleDbDataReader parReader)
+        {
+            if (parReader["Total_Amount_In_AUD"] != DBNull.Value)
+            {
+                return Read_Double(parReader["Total_Amount_In_AUD"]);
+            }
+            return To_AUD(Read_Double(parReader["Total_Amount"]), Read_Text(parReader["Currency"]));
         }
 
         //The portfolio and ticker on the row in hand, looked up among the holdings the
@@ -754,7 +779,7 @@ namespace FinancialBalance
         {
             Clear_Detail_Grid();
 
-            Mdl1.Ssql = "select Pay_Date, [Portfolio_Code], [Currency], [Total_Amount], [Is_Reinvested]"
+            Mdl1.Ssql = "select Pay_Date, [Portfolio_Code], [Currency], [Total_Amount], [Total_Amount_In_AUD], [Is_Reinvested]"
                       + " from TblETFStocksDistributionDividend"
                       + Where_Clause()
                       + " order by Pay_Date Desc, [Portfolio_Code]";
@@ -765,9 +790,8 @@ namespace FinancialBalance
             double GrandNo = 0;
             while (reader.Read())
             {
-                string TmpCurr = Read_Text(reader["Currency"]);
-                //out of the currency the payment was recorded in, before it is shown or added up
-                double TmpAmount = To_AUD(Read_Double(reader["Total_Amount"]), TmpCurr);
+                //the AUD figure recorded against the payment, before it is shown or added up
+                double TmpAmount = Payment_AUD(reader);
                 bool TmpReinvested = (Read_Text(reader["Is_Reinvested"]) == "True");
 
                 gvDetail.Rows.Add(new string[] {

@@ -227,7 +227,7 @@ flowchart LR
 | `ETF_Stocks_Sale` | Add / update / delete ETF and stock **sells** for one date. A sale is built against the purchase lots it draws from, which it then settles. |
 | `ETF_Stocks_Price` | Daily closing price per ticker. Entered by hand, or fetched for any ticker that is set up — from the ASX for its own listings and from Yahoo Finance for the rest. |
 | `ETF_Stocks_Investment` | Cash paid into and taken out of each portfolio, main portfolios listed first. Every movement is kept; the portfolio's running `Cash` moves with it. `Cash`, `Cash in USD` and `Investment_Amount` can be corrected by hand. |
-| `ETF_Stocks_Distribution` | Shown as **ETF/Stock Distribution/Dividend**. Distributions and dividends paid per ticker per portfolio, with the units they were paid on. |
+| `ETF_Stocks_Distribution` | Shown as **ETF/Stock Distribution/Dividend**. Distributions and dividends paid per ticker per portfolio, with the units they were paid on, the tax withheld, and the amount in AUD. |
 | `ETF_Stocks_Cost_Base_Adjustment` | Shown as **ETF/Stock Cost Base Adjustment**. Records a per-year adjustment to a holding's cost base, and can spread it across the purchase lots that year rests on. |
 | `ETF_Stocks_Tax_Interest` | Shown as **ETF/Stock Tax Deductable Interest**. What the borrowing behind the portfolio cost, month by month, with a financial year filter, the total for whichever year is showing, what the deduction on it is worth, and what it therefore really cost. Add, update and delete, one figure per month. |
 | `ETF_Stocks_FY_Reconciliation` | Shown as **ETF/Stock Financial Year Reconciliation**. One financial year's result per portfolio, with an entry section that defaults every figure from the rest of the database. |
@@ -588,6 +588,8 @@ erDiagram
         decimal Entitled_Unit "4 dp"
         decimal Amount_Per_Unit "4 dp"
         decimal Total_Amount "2 dp"
+        decimal Tax_Withheld "2 dp"
+        decimal Total_Amount_In_AUD "2 dp"
         bool    Is_Reinvested
     }
     TblETFStocksPortfolio {
@@ -1799,15 +1801,61 @@ the holding trades on.
 Two things the ASX payload does not carry, and what is recorded instead:
 
 - **No timestamp of any kind.** Neither does any other endpoint on that API —
-  `price-history`, `prices`, `intraday-prices` and `price-chart` are all 404 — so the price
-  is dated **today**. It is the latest price rather than a historical one, and the table is
-  keyed per day, so fetching twice in a day updates the row rather than adding a second.
+  `price-history`, `prices`, `intraday-prices` and `price-chart` are all 404, and
+  `key-statistics` has only the previous close and distribution dates — so the day the price
+  was traded on is found elsewhere. See [Dating an ASX price](#dating-an-asx-price) below.
+  The table is keyed per day, so fetching twice in a trading day updates the row rather
+  than adding a second.
 - **No currency.** The ASX quotes in Australian dollars, so `AUD` is recorded outright
   rather than left for the fallback in [Currency on a price](#currency-on-a-price) to
   work out.
 
 > `priceLast` comes back in full binary precision — `JPEQ` answers `62.300000000000004` —
 > so it is rounded to the cent like every other price this page stores.
+
+##### Dating an ASX price
+
+An ASX price is stored against **the day it was last traded on**, not the day it was fetched.
+It used to be dated **today**, which went wrong whenever the market was not open:
+
+| Fetched | Price the ASX returns | Was dated | Now dated |
+| --- | --- | --- | --- |
+| Saturday or Sunday | Friday's last trade | Saturday / Sunday | **Friday** |
+| a weekday before 10:00 Sydney time | the previous session's last trade | today | **the previous trading day** |
+| an ASX public holiday | the session before it | the holiday | **the session before it** |
+
+Each of those saved a copy of the previous close under a day the market never traded. Price
+Chart and the pages that read the latest price got a duplicate point, and nothing worse, since
+the figure itself was right.
+
+The date now comes from two places, in order:
+
+1. **Yahoo's trade time for the same listing.** The price stays the exchange's `priceLast`, but
+   `ASX_Trade_Date` asks Yahoo's chart endpoint for `<code>.AX` and reads `regularMarketTime`,
+   the epoch of the last trade, through the `gmtoffset` beside it. That is the same
+   `Exchange_Day` reading a Yahoo price is dated by (see below). It is the actual date of the last
+   trade, so weekends, holidays and before-the-open all come out right without the app knowing
+   the ASX calendar. It costs one extra Yahoo request per ASX ticker.
+2. **The calendar, when Yahoo has no time to give.** That is `PMGOLD.AX`, whose
+   `regularMarketTime` is `0` (the same broken quote that keeps its price off Yahoo), or Yahoo
+   being unreachable. `ASX_Session_Date` takes the time in Sydney, using the Windows zone
+   *AUS Eastern Standard Time* with daylight saving, and works back to the last session:
+
+   | Sydney time | Dated |
+   | --- | --- |
+   | a weekday from 10:00 | today |
+   | a weekday before 10:00 | the weekday before (Monday → Friday) |
+   | Saturday or Sunday | Friday |
+
+   It knows nothing of public holidays, so a fetch on one is still dated that day. That only
+   affects a ticker Yahoo cannot date, which is why it is the fallback and not the rule.
+
+> The ASX and Yahoo both delay quotes by around 20 minutes, so in the first minutes after the
+> open on a trading day the two can briefly disagree about whether today has traded yet. The
+> date follows Yahoo's trade time, and the next fetch that day puts the row on the right day.
+
+Rows already stored under a weekend or holiday date before this change are left as they are.
+Each one is a copy of the close before it.
 
 ##### And why Yahoo's own price comes off the series
 
@@ -1885,8 +1933,9 @@ Sydney. An ASX holding is unaffected either way, since its exchange keeps the sa
 the machine: `A200.AX` dates to the same day under both readings.
 
 > Without a `gmtoffset` to read it through there is nothing better than local time, which is
-> what the fallback still does. The ASX side has no timestamp at all and dates to **today**,
-> as described above — which is the exchange's day as well, for a local exchange.
+> what the fallback still does. The ASX side has no timestamp of its own and borrows Yahoo's
+> for the same listing, falling back on the ASX calendar, as described under
+> [Dating an ASX price](#dating-an-asx-price).
 
 #### Currency on a price
 
@@ -2010,13 +2059,23 @@ A second, independent set of inputs below the table is what actually writes:
 | `Currency` | Dropdown from `TblCurrCode`, defaulting to `AUD`. |
 | `Entitled_Unit` | Numeric, not negative, at most 4 decimal places. |
 | `Amount_Per_Unit` | Numeric, not negative, at most 4 decimal places. |
-| `Total_Amount` | Derived as `round(Entitled_Unit x Amount_Per_Unit, 2)` — **but editable**. |
+| `Total_Amount` | Derived as `round(Entitled_Unit x Amount_Per_Unit, 2)` — **but editable**. In the payment's own `Currency`. |
+| `Tax_Withheld` | The **Tax Withheld** box under Total Amount: tax deducted at source, e.g. US withholding on a US dividend. Numeric, not negative, at most 2 decimal places, the same filter as Total Amount. Starts at `0.00` and is never derived. |
+| `Total_Amount_In_AUD` | The **Total Amount (AUD)** box under Tax Withheld: the payment in Australian dollars. Derived exactly like Total Amount, as `round(Entitled_Unit x Amount_Per_Unit, 2)`, **and editable** — for an AUD payment the two agree and nothing more is needed; for a payment in another currency the AUD figure is typed over it. Same numeric rules as Total Amount. Shown in the table as **Total Amount (AUD)**, after Total Amount. |
 | `Is_Reinvested` | The **Reinvested** checkbox, for a payment taken as units rather than cash. Shown as **Reinvested** in the table too. |
 
-**Total Amount is derived but not locked.** It is recomputed whenever Entitled Unit or Amount Per
-Unit changes, and a figure typed over it stands until one of those two changes again. That matters
-because a registry's rounding or a withholding deduction can leave the paid total slightly off the
-product of the two.
+**Total Amount and Total Amount (AUD) are derived but not locked.** Both are recomputed whenever
+Entitled Unit or Amount Per Unit changes, and a figure typed over either stands until one of those
+two changes again. That matters because a registry's rounding or a withholding deduction can leave
+the paid total slightly off the product of the two, and because a payment in USD needs its AUD
+figure entered by hand. **Changing Entitled Unit or Amount Per Unit overwrites both boxes**, so
+type the AUD figure last. Tax Withheld is never touched by the recalculation.
+
+> **Who reads them.** [Dividend history](#payments-are-taken-at-their-recorded-aud) and
+> [Dividend history calendar](#dividend-history-calendar) count every payment at
+> `Total_Amount_In_AUD`, falling back on converting `Total_Amount` only for a row with nothing in
+> it. The forecast calendar's recorded months still read `Total_Amount` in the holding's own
+> currency, the currency its row is shown in. Nothing reads `Tax_Withheld` yet apart from this page.
 
 > The rounding is `Math.Round`, which is **banker's rounding** — `round(12.345, 2)` gives `12.34`,
 > not `12.35`. This is the same helper every other derived total in the app uses, so the behaviour
@@ -2028,9 +2087,45 @@ saved outside the current filter would vanish with no explanation. Clicking a ro
 editing; **Clear** abandons the edit and returns to entering a new payment.
 
 Like the transaction tables, this one has **no primary key** — the same ticker can pay twice on one
-date — so update and delete match on **all eight of the row's original column values**, re-read from
+date — so update and delete match on **all ten of the row's original column values**, re-read from
 the table rather than taken from the display, and the form warns before touching more than one
-identical row.
+identical row. A value that is empty (`Null`) is matched with `Is Null`, which is what lets a row
+saved before `Tax_Withheld` existed still be found for update or delete.
+
+#### Tax Withheld and Total Amount (AUD): the columns
+
+Both were added to `TblETFStocksDistributionDividend` on 15 December 2026 as **`DECIMAL(22,2)`
+through DDL**, the same type as `Total_Amount`, not DAO `CreateField`, which would give a BigInt
+and round to whole dollars. They sit **immediately after `Total_Amount`**:
+
+```
+Pay_Date, Full_Ticker, Portfolio_Code, Currency, Entitled_Unit, Amount_Per_Unit,
+Total_Amount, Tax_Withheld, Total_Amount_In_AUD, Is_Reinvested
+```
+
+`ALTER TABLE ADD COLUMN` can only append, so the position was then set through DAO
+`OrdinalPosition` across **every** field, and read back from the OLE DB column schema to prove it
+landed. Where the existing fields carry Access display properties (`ColumnOrder`, `ColumnWidth`,
+`ColumnHidden`, as the live database's do), `Total_Amount`'s were copied onto both new fields, so
+every field agrees and Access lays the datasheet out in table order. See
+[Why a column can show first when it is stored last](#why-a-column-can-show-first-when-it-is-stored-last).
+
+Existing rows:
+
+| Column | Set to |
+| --- | --- |
+| `Total_Amount_In_AUD` | **`Total_Amount`**, on every existing row (26 in the live database). For an existing payment in another currency this is the foreign amount until corrected on this page |
+| `Tax_Withheld` | left `Null` by the migration, then set to **`0`** on every existing row the same day (26 in the live database, only where still empty; a backup was taken first and removed once the change was confirmed). The page still reads an empty value as `0.00`, so a row from an older database is shown the same way |
+
+The migration checked the row count and every existing value before and after, and that
+`Total_Amount_In_AUD = Total_Amount` on every row. It was applied to the live database (with a
+backup taken first, since removed), `Sample Database/`
+and both copies under `bin/`.
+
+> **This is a schema change, and this build needs it.** The page names both columns in its
+> `SELECT`, so against a database without them it fails at the first read. An older build runs
+> fine against a migrated database, since it never asks for them, so migrate the database
+> before replacing the exe.
 
 ### Cost base adjustment
 
@@ -2808,6 +2903,33 @@ A currency with no rate on record is named in the note and shown unconverted, ex
 portfolio summary. Whether it is *said* waits until a figure actually needs it, so a currency set
 up in Currency Setup but never used raises nothing.
 
+#### Payments are taken at their recorded AUD
+
+**What a holding has paid is not converted at today's rate any more.** Every payment is counted at
+its **`Total_Amount_In_AUD`**, the AUD figure entered against it as **Total Amount (AUD)** on
+[ETF/Stock Distribution/Dividend](#etfstock-distribution-and-dividend-rules), as it stands. That
+is the amount that actually reached the account in Australian dollars, rather than a foreign amount
+re-priced at whatever the rate is on the day the page is opened. The investment side is unchanged:
+purchases and sales are still converted at today's rate, as described above. The currency line
+says both: *payments as recorded in AUD, investment at Dec 2026 rates*.
+
+| View | How the payments are read |
+| --- | --- |
+| **Full Ticker** `All` (one row per holding) | The grouped read sums `Total_Amount_In_AUD` straight into AUD, alongside the reinvested and not-reinvested split, still grouped by `Currency` (see the fallback below) |
+| **one ticker** (every payment) | Each row's `Total_Amount_In_AUD`, shown and added up as it is |
+
+**The fallback.** A row with nothing in `Total_Amount_In_AUD` is counted by converting its
+`Total_Amount` out of its `Currency` at today's rate, exactly as every payment used to be, so it is
+never read as nil. No row should need it: the column was filled from `Total_Amount` on every
+existing row when it was added, and the page saves it with every payment. In the summary's grouped
+read the two parts are summed side by side, with `IIf(IsNull(Total_Amount_In_AUD), ...)`, so the
+AUD part needs no rate and only the fallback part is converted, a currency group at a time.
+
+> When it was switched over, all 26 recorded payments were in AUD with `Total_Amount_In_AUD` equal to
+> `Total_Amount`, so no total moved: $55.32 across the whole history, `VVLU.AX` $8.92. The
+> difference shows once a payment in another currency is recorded with its own AUD amount. Then the
+> page counts that AUD amount, where it used to re-convert the foreign one.
+
 > **Back** was sharing a `TabIndex` with the first aggregate caption, so which of the two Tab
 > reached first was down to z-order. It has one of its own now.
 
@@ -2908,10 +3030,18 @@ left blank rather than showing `$0.00`.
 
 #### Every figure is in Australian Dollar
 
-Each payment is converted to AUD from its own `Currency` as it is read, at the current month's rate.
-This uses the same method as [Dividend history](#dividend-history): every rate is loaded before the
-data reader opens, and a currency with nothing in `TblCurrRate` is shown unconverted and named in the
-note, not passed off as converted.
+Each payment is counted at its **`Total_Amount_In_AUD`**, the AUD amount recorded against it as
+**Total Amount (AUD)** on [ETF/Stock Distribution/Dividend](#etfstock-distribution-and-dividend-rules),
+as it stands. It is not converted again at today's rate. This is the same rule as
+[Dividend history](#payments-are-taken-at-their-recorded-aud), including its fallback: a row with
+nothing in that column is counted by converting `Total_Amount` out of its own `Currency` at the
+current month's rate, so it is never read as nil.
+
+Investment (purchases and sales) is still converted at the current month's rate, by the same
+method as Dividend history: every rate is loaded before the data reader opens, and a currency with
+nothing in `TblCurrRate` is shown unconverted and named in the note, not passed off as converted.
+The note under the grid says which is which: *payments as recorded in AUD (Total Amount (AUD) on
+ETF/Stock Distribution/Dividend), investment at Dec 2026 rates*.
 
 #### Under the grid
 
@@ -4147,8 +4277,9 @@ Things worth knowing before changing this code.
 - **Forms are created, shown, and the caller hidden or closed**, so navigating in a loop
   accumulates `Main_Form` instances rather than returning to the existing one.
 - **Five pages reach the network**, and only these five: `ETF_Stocks_Price` on either of its
-  two price buttons — the one page that talks to **two** hosts, the ASX for its own listings
-  and Yahoo for the rest — `Setup_ETF_Stocks` on either Yahoo button or
+  two price buttons — the one page that talks to **two** hosts, the ASX for its own listings'
+  prices and Yahoo for the rest, and for the trade date of an ASX price as well (one extra
+  request per ASX ticker, see [Dating an ASX price](#dating-an-asx-price)) — `Setup_ETF_Stocks` on either Yahoo button or
   **Get All Expense Ratio**,
   `Setup_Curr_Rate` on **Get Latest Currency** or **Get All Latest Currency**,
   `ETF_Stocks_Investment_Plan_Top_Holdings` on **Get Top 10 Holding**, and

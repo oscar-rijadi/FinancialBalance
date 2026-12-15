@@ -513,7 +513,7 @@ namespace FinancialBalance
                 double TotalNotReinvested = 0;
                 int Payments = 0;
 
-                Mdl1.Ssql = "select Full_Ticker, Pay_Date, [Currency], [Total_Amount], [Is_Reinvested]"
+                Mdl1.Ssql = "select Full_Ticker, Pay_Date, [Currency], [Total_Amount], [Total_Amount_In_AUD], [Is_Reinvested]"
                           + " from TblETFStocksDistributionDividend"
                           + " where Pay_Date >= '" + TmpFrom + "' and Pay_Date <= '" + TmpTo + "'"
                           + TmpPortfolioAnd
@@ -546,7 +546,13 @@ namespace FinancialBalance
                         Tickers.Add(TmpTicker);
                     }
 
-                    double TmpAmount = To_AUD(Read_Double(reader["Total_Amount"]), Read_Text(reader["Currency"]));
+                    //The AUD figure recorded against the payment on ETF/Stock Distribution/
+                    //Dividend, as it stands - not converted again at today's rate.  Only a row with
+                    //nothing in that column falls back on converting Total_Amount, so it is still
+                    //counted rather than read as nil.
+                    double TmpAmount = (reader["Total_Amount_In_AUD"] != DBNull.Value
+                                        ? Read_Double(reader["Total_Amount_In_AUD"])
+                                        : To_AUD(Read_Double(reader["Total_Amount"]), Read_Text(reader["Currency"])));
                     Rows[TmpTicker][TmpIdx] += TmpAmount;
                     MonthTotals[TmpIdx] += TmpAmount;
                     GrandTotal += TmpAmount;
@@ -658,7 +664,8 @@ namespace FinancialBalance
                 + " ticker(s).   Investment is as at " + TmpCutoff.ToString("dd-MMM-yyyy", AU)
                 + ".   Monthly Average is over the " + parElapsed.ToString() + " of " + Months.Count.ToString()
                 + " month(s) elapsed"
-                + ".   All amounts are in Australian Dollar (" + PageCurr + "), at "
+                + ".   All amounts are in Australian Dollar (" + PageCurr + "): payments as recorded in AUD"
+                + " (Total Amount (AUD) on ETF/Stock Distribution/Dividend), investment at "
                 + DateTime.Now.ToString("MMM yyyy", AU) + " rates.";
 
             if (NoRate.Count > 0)
