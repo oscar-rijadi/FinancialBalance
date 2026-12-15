@@ -2071,10 +2071,11 @@ the paid total slightly off the product of the two, and because a payment in USD
 figure entered by hand. **Changing Entitled Unit or Amount Per Unit overwrites both boxes**, so
 type the AUD figure last. Tax Withheld is never touched by the recalculation.
 
-> **Who reads them.** [Dividend history](#payments-are-taken-at-their-recorded-aud) and
-> [Dividend history calendar](#dividend-history-calendar) count every payment at
-> `Total_Amount_In_AUD`, falling back on converting `Total_Amount` only for a row with nothing in
-> it. The forecast calendar's recorded months still read `Total_Amount` in the holding's own
+> **Who reads them.** [Dividend history](#payments-are-taken-at-their-recorded-aud),
+> [Dividend history calendar](#dividend-history-calendar) and the distribution defaults of
+> [ETF/Stock Financial Year Reconciliation](#the-four-defaults-converted-into-the-chosen-currency)
+> count every payment at `Total_Amount_In_AUD`, falling back on converting `Total_Amount` only for
+> a row with nothing in it. The forecast calendar's recorded months still read `Total_Amount` in the holding's own
 > currency, the currency its row is shown in. Nothing reads `Tax_Withheld` yet apart from this page.
 
 > The rounding is `Math.Round`, which is **banker's rounding** — `round(12.345, 2)` gives `12.34`,
@@ -2372,7 +2373,7 @@ database, all of them still editable afterwards:
 | `Sold_Amount` | What the holdings the year's **sales** closed had **originally cost**: the sales dated inside the year are found first, then `SUM(Original_Total_Cost_Base)` over the `TblETFStocksPurchase` lots carrying their `Sale_Id` — see below. |
 | `Ending_Investment` | `Previous_Investment + Investment - Sold_Amount`. |
 | `On_Paper_Ending_Value` | Each still-open ticker's units, **bought on or before the year closed**, times the price below, **converted into the entry's Currency** — see below. |
-| `Total_DistributionDividend` and its reinvested / not-reinvested split | `SUM(Total_Amount)` from distributions inside the year, **converted into the entry's Currency** — see below. |
+| `Total_DistributionDividend` and its reinvested / not-reinvested split | `SUM(Total_Amount_In_AUD)` from distributions inside the year (the AUD recorded against each payment), **converted into the entry's Currency** when that is not AUD — see below. |
 | `Capital_Gains`, `Real_Capital_Gains` | `SUM` of the two profit columns on sales inside the year. |
 | `Investment_Loan_Interest`, `Tax` | `0` — nothing in the database records them. |
 
@@ -2529,8 +2530,15 @@ and be paid dividends in both; adding those up as they stand gives a figure in n
 - **On paper ending value** — each ticker's `units x price` is converted out of **the currency its
   price is quoted in** (`TblETFStocksPrice.Currency`, the price row that was picked) and only then
   added to the others.
-- **The three distribution figures** — the sums are grouped by `TblETFStocksDistributionDividend.Currency`
-  and each group is converted before the groups are added together.
+- **The three distribution figures** — each payment counts at its **`Total_Amount_In_AUD`**, the
+  AUD amount recorded against it as **Total Amount (AUD)** on
+  [ETF/Stock Distribution/Dividend](#etfstock-distribution-and-dividend-rules), not at its
+  `Total_Amount` re-converted. So a USD dividend counts at the AUD that actually arrived. The AUD
+  sum is then converted into the chosen Currency **only if that is not AUD**; with the dropdown on
+  `AUD` (the default) the figure goes into the box exactly as recorded. A payment with nothing in
+  `Total_Amount_In_AUD` falls back on its `Total_Amount`, converted out of its own `Currency` the
+  way every payment used to be, so it is never read as nil. Both parts come from one read grouped
+  by `Currency` (`IIf(IsNull(Total_Amount_In_AUD), ...)`), closed before any rate is looked up.
 
 The conversion goes through the rupiah, since `TblCurrRate` holds IDR per one unit:
 

@@ -980,36 +980,44 @@ namespace FinancialBalance
             return Math.Round(Total, 2);
         }
 
-        //Sum_Between, but grouped by the currency each row was recorded in and converted into
-        //parCurr a group at a time.  Summing across currencies first would give a figure that
-        //is in none of them.  The groups are read and the reader closed before any rate is
-        //looked up, since the shared connection will not stand a second live reader.
-        private double Sum_Between_In(string parTable, string parField, string parDateField,
-                                      string parCode, string parStart, string parEnd,
-                                      string parExtra, string parCurr)
+        //What the portfolio was paid inside the window, in parCurr.  Each payment is taken at its
+        //Total_Amount_In_AUD - the AUD figure entered against it on ETF/Stock Distribution/
+        //Dividend - rather than its Total_Amount re-converted, so a USD dividend counts at the AUD
+        //that actually arrived.  That AUD is then moved into parCurr only if parCurr is something
+        //else.  A payment with nothing in Total_Amount_In_AUD falls back on its Total_Amount out
+        //of its own currency, the way every payment used to be counted, so it is never read as
+        //nil.  Both parts come from one grouped read, closed before any rate is looked up.
+        private double Sum_Payments_In(string parCode, string parStart, string parEnd,
+                                       string parExtra, string parCurr)
         {
-            List<double> Amounts = new List<double>();
+            List<double> Aud = new List<double>();
+            List<double> Raw = new List<double>();
             List<string> Currs = new List<string>();
 
-            Mdl1.Ssql = "select [Currency] as C, Sum(" + parField + ") as N from " + parTable
+            Mdl1.Ssql = "select [Currency] as C,"
+                      + " Sum(IIf(IsNull([Total_Amount_In_AUD]), 0, [Total_Amount_In_AUD])) as A,"
+                      + " Sum(IIf(IsNull([Total_Amount_In_AUD]), [Total_Amount], 0)) as R"
+                      + " from TblETFStocksDistributionDividend"
                       + " where [Portfolio_Code] = '" + parCode + "'"
-                      + " and " + parDateField + " >= '" + parStart + "'"
-                      + " and " + parDateField + " <= '" + parEnd + "'"
+                      + " and Pay_Date >= '" + parStart + "'"
+                      + " and Pay_Date <= '" + parEnd + "'"
                       + parExtra
                       + " group by [Currency]";
             OleDbCommand cmd = new OleDbCommand(Mdl1.Ssql, Mdl1.conn);
             OleDbDataReader reader = cmd.ExecuteReader();
             while (reader.Read())
             {
-                Amounts.Add(Read_Double(reader["N"]));
+                Aud.Add(Read_Double(reader["A"]));
+                Raw.Add(Read_Double(reader["R"]));
                 Currs.Add(Read_Text(reader["C"]));
             }
             reader.Close();
 
             double Result = 0;
-            for (int i = 0; i < Amounts.Count; i++)
+            for (int i = 0; i < Aud.Count; i++)
             {
-                Result += Convert_To(Amounts[i], Currs[i], parCurr);
+                Result += Convert_To(Aud[i], "AUD", parCurr);
+                Result += Convert_To(Raw[i], Currs[i], parCurr);
             }
             return Math.Round(Result, 2);
         }
@@ -1096,12 +1104,10 @@ namespace FinancialBalance
             Begin_Rates(parEnd);
 
             Set_Box(txtOnPaperVal, On_Paper_Value(parCode, parStart, parEnd, TmpCurr));
-            Set_Box(txtDD, Sum_Between_In("TblETFStocksDistributionDividend", "[Total_Amount]",
-                                          "Pay_Date", parCode, parStart, parEnd, "", TmpCurr));
-            Set_Box(txtDDReinv, Sum_Between_In("TblETFStocksDistributionDividend", "[Total_Amount]",
-                                               "Pay_Date", parCode, parStart, parEnd, " and [Is_Reinvested] = True", TmpCurr));
-            Set_Box(txtDDNotReinv, Sum_Between_In("TblETFStocksDistributionDividend", "[Total_Amount]",
-                                                  "Pay_Date", parCode, parStart, parEnd, " and [Is_Reinvested] = False", TmpCurr));
+            //each payment at the AUD recorded against it - see Sum_Payments_In
+            Set_Box(txtDD, Sum_Payments_In(parCode, parStart, parEnd, "", TmpCurr));
+            Set_Box(txtDDReinv, Sum_Payments_In(parCode, parStart, parEnd, " and [Is_Reinvested] = True", TmpCurr));
+            Set_Box(txtDDNotReinv, Sum_Payments_In(parCode, parStart, parEnd, " and [Is_Reinvested] = False", TmpCurr));
         }
 
         //What the portfolio is holding as cash rather than as investments. A running figure,
