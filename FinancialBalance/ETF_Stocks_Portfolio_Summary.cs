@@ -449,12 +449,8 @@ namespace FinancialBalance
                 List<double> AvgCosts = new List<double>();
 
                 //a ticker is bought in one currency, so Max picks that one value
-                //Cost_Base is already per unit, so what it cost in total is Unit times it.
-                //Summing that and dividing by the units gives the weighted average, which is
-                //what "per unit" has to mean across lots bought at different prices - a plain
-                //average of the lots would count a one-unit lot as heavily as a hundred.
                 Mdl1.Ssql = "select Full_Ticker, Max([Currency]) as Curr, Sum(Unit) as TotUnit,"
-                          + " Sum(Real_Total_Cost_Base) as TotInv, Sum(Unit * Cost_Base) as TotUnitCost"
+                          + " Sum(Real_Total_Cost_Base) as TotInv"
                           + " from TblETFStocksPurchase" + TmpWhere
                           + " group by Full_Ticker order by Full_Ticker";
                 OleDbCommand cmd = new OleDbCommand(Mdl1.Ssql, Mdl1.conn);
@@ -465,10 +461,8 @@ namespace FinancialBalance
                     Currs.Add(reader["Curr"] == DBNull.Value ? "" : reader["Curr"].ToString().Trim());
                     TotUnits.Add(Read_Double(reader["TotUnit"]));
                     TotInvs.Add(Read_Double(reader["TotInv"]));
-                    double TmpUnits = Read_Double(reader["TotUnit"]);
-                    AvgCosts.Add(TmpUnits > 0
-                                 ? Math.Round(Read_Double(reader["TotUnitCost"]) / TmpUnits, 4)
-                                 : 0);
+                    //worked out below, once Total Investment is in AUD
+                    AvgCosts.Add(0);
                 }
                 reader.Close();
 
@@ -487,10 +481,17 @@ namespace FinancialBalance
                     string TmpPriceCurr;
                     bool Priced = Get_Latest_Price(Tickers[i], out TmpRawPrice, out TmpPriceCurr);
 
-                    //the cost base and its average come from the purchase, the price from the price
-                    //table - so each is converted out of the currency it was actually stored in
+                    //the cost base comes from the purchase, the price from the price table - so each
+                    //is converted out of the currency it was actually stored in
                     TotInvs[i] = Math.Round(To_AUD(TotInvs[i], Currs[i]), 2);
-                    AvgCosts[i] = Math.Round(To_AUD(AvgCosts[i], Currs[i]), 4);
+
+                    //Avg Cost Base per Unit is Total Investment / Total Unit - the two columns either
+                    //side of it - so the row reads across: what was really paid, spread over every
+                    //unit held.  Total Investment is Real_Total_Cost_Base, which is 0 on a reinvested
+                    //lot, so units that arrived as a DRIP lower the average rather than counting at
+                    //what they would have cost.  Worked from the AUD Total Investment, so it needs
+                    //no conversion of its own.
+                    AvgCosts[i] = (TotUnits[i] > 0 ? Math.Round(TotInvs[i] / TotUnits[i], 4) : 0);
                     double TmpPrice = (Priced ? Math.Round(To_AUD(TmpRawPrice, TmpPriceCurr), 4) : 0);
 
                     double TmpCurrent = 0;
@@ -703,7 +704,10 @@ namespace FinancialBalance
 
 
                 double TotUnit = 0;
-                double TotUnitCost = 0;
+                //Real_Total_Cost_Base converted lot by lot but not rounded, for the average: the All
+                //view converts the summed figure once, and adding rounded conversions instead can
+                //leave a holding in another currency a cent apart from it (SCHD did)
+                double TotRealExact = 0;
                 double TotCostBase = 0;
                 double TotRealCostBase = 0;
                 double TotProfit = 0;
@@ -731,6 +735,7 @@ namespace FinancialBalance
                     TmpCostBase = Math.Round(To_AUD(TmpCostBase, TmpCurr), 4);
                     TmpFee = Math.Round(To_AUD(TmpFee, TmpCurr), 2);
                     TmpTotal = Math.Round(To_AUD(TmpTotal, TmpCurr), 2);
+                    TotRealExact += To_AUD(TmpRealTotal, TmpCurr);
                     TmpRealTotal = Math.Round(To_AUD(TmpRealTotal, TmpCurr), 2);
 
                     double TmpProfit = 0;
@@ -754,7 +759,6 @@ namespace FinancialBalance
                     Profits.Add(TmpProfit);
 
                     TotUnit += TmpUnit;
-                    TotUnitCost += TmpUnit * TmpCostBase;
                     TotCostBase += TmpTotal;
                     TotRealCostBase += TmpRealTotal;
                 }
@@ -778,12 +782,15 @@ namespace FinancialBalance
 
                 LblDTotUnit.Text = TotUnit.ToString("#,##0.0000");
 
-                //the same weighted average the All view shows in its own column, so the two
-                //views agree on what a unit of this holding cost
+                //Real cost base / Total Unit - the same rule as the All view's column, which divides
+                //Total Investment (the same Real_Total_Cost_Base, summed) by Total Unit - so the two
+                //views agree on what a unit of this holding cost.  Reinvested lots carry no real
+                //cost, so DRIP units lower the average.  The cost is the unrounded conversion,
+                //rounded once to the cent, exactly as the All view arrives at its Total Investment.
                 double TmpAvgCost = 0;
                 if (TotUnit > 0)
                 {
-                    TmpAvgCost = Math.Round(TotUnitCost / TotUnit, 4);
+                    TmpAvgCost = Math.Round(Math.Round(TotRealExact, 2) / TotUnit, 4);
                 }
                 LblDAvgCost.Text = Money(TmpAvgCost);
 

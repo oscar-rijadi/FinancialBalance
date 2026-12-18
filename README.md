@@ -3356,7 +3356,7 @@ so the two views cannot disagree — and resets to `All` whenever the portfolio 
 | `Full Ticker` | Grouping key. |
 | `Total Unit` | `SUM(Unit)` |
 | `Total Investment` | `SUM(Real_Total_Cost_Base)` — so DRIP lots add units but no cost. |
-| `Avg Cost Base per Unit` | `SUM(Unit x Cost_Base) / SUM(Unit)` — see below. |
+| `Avg Cost Base per Unit` | `Total Investment / Total Unit`, the two columns either side of it, when Total Unit is above zero, otherwise `0` — see below. |
 | `Current Price` | Latest `TblETFStocksPrice` row for the ticker, by `Price_Date`. |
 | `Price Differences` | `Current Price - Avg Cost Base per Unit`. **Green** above zero, **red** below. |
 | `Total Current Amount` | `round(Total Unit x Current Price, 2)` |
@@ -3364,17 +3364,32 @@ so the two views cannot disagree — and resets to `All` whenever the portfolio 
 | `Percentage Current Real Profit/Loss` | `Profit / Total Investment x 100` when investment is above zero, otherwise `0`. Same colouring. |
 | `Percentage from whole portfolio` | `Total Current Amount / Total Portfolio Current Amount x 100` when that total is above zero, otherwise `0`. Not coloured. |
 
-**`Avg Cost Base per Unit` is a weighted average, not an average of the lots.** `Cost_Base`
-is already per unit, so what a lot cost in total is `Unit x Cost_Base`; summing that across
-the lots and dividing by the units gives what a unit of the holding cost on average. Taking
-a plain average of the per-lot figures instead would count a lot of one unit as heavily as a
-lot of a hundred — and with DRIP and fractional purchases the lots on this page differ in
-size by two orders of magnitude, so the two answers are not close.
+**`Avg Cost Base per Unit` is `Total Investment / Total Unit`**, so the row reads straight across:
+what was really paid for the holding, spread over every unit held. It is worked from the
+**AUD** Total Investment shown beside it, so it needs no conversion of its own, and multiplying it
+back by Total Unit gives Total Investment again (to the rounding of the display).
+
+It is a weighted average by construction, since a lot of a hundred units carries a hundred
+times the cost of a lot of one. **What changed is how reinvested units count.** Total Investment
+is `SUM(Real_Total_Cost_Base)`, which is `0` on a DRIP lot, so units that arrived by reinvesting
+a distribution now **lower** the average: they add units but no cost. The column used to be
+`SUM(Unit x Cost_Base) / SUM(Unit)`, where a DRIP lot counted at its notional `Cost_Base`, which is
+a figure that did not match the Total Investment next to it. On the live portfolio the two now
+agree on every row, e.g. `VHY.AX` $324.85 over 4.8930 units = **$66.39**.
+
+> **`Price Differences` moves with it**, since it is `Current Price - Avg Cost Base per Unit`. A
+> holding with reinvested units now shows a larger gain per unit (`VHY.AX` +$17.03), which is the
+> gain on what was actually paid. The profit columns to the right were already worked from Total
+> Investment and are unchanged.
+>
+> The **single-ticker view's** *Avg Cost Base per Unit* under its own grid follows the same rule, real
+> cost base over units, so both views show the same figure for every holding — see
+> [Single-ticker view](#single-ticker-view).
 
 It sits **beside `Current Price` on purpose**, with `Price Differences` completing the trio:
 what a unit cost, what it is worth now, and the gap between them. The columns to the right
 are that same comparison multiplied out across the holding — which is why the trio comes
-first. It is the same three figures the single-ticker view puts under its own grid, in the
+first. The single-ticker view puts the same three headings under its own grid, in the
 same order.
 
 `Avg Cost Base per Unit` is also **the one price-shaped column that does not need a price**,
@@ -3431,7 +3446,7 @@ Its eight totals, in order:
 | Total | Derivation |
 | --- | --- |
 | `Total Unit` | `SUM(Unit)` across the lots listed |
-| `Avg Cost Base per Unit` | `SUM(Unit x Cost Base Per Unit) / Total Unit` |
+| `Avg Cost Base per Unit` | `Grand Total Real Cost Base / Total Unit`, the same rule as the `All` view's column — see below |
 | `Current Price` | Latest `TblETFStocksPrice` row for the ticker, by `Price_Date` |
 | `Price Differences` | `Current Price - Avg Cost Base per Unit`. **Green** above zero, **red** below |
 | `Grand Total Cost Base` | `SUM(Total_Cost_Base)` |
@@ -3445,16 +3460,27 @@ across the whole holding. That is why the per-unit trio sits directly under `Tot
 rather than after the cost bases: each line answers the one above it.
 
 `Price Differences` is **per unit, not for the holding**. `Total Real Current Profit/Loss`
-already says what the position is worth in total, and the two do not simply scale into each
-other — the profit measures against `Real_Total_Cost_Base`, which a DRIP lot adds nothing to,
-while the average measures against `Cost_Base`, which it does. A holding can therefore show a
-negative price difference and a positive profit at once, and that is not a contradiction.
+already says what the position is worth in total. Both now measure against the real cost base,
+which a DRIP lot adds nothing to, so they agree in sign: `Price Differences × Total Unit` is the
+holding's profit, to the rounding of the per-lot figures.
 
-**`Avg Cost Base per Unit` is worked out from the rows above it** — each lot's `Unit` times
-its `Cost Base Per Unit`, summed, over `Total Unit` — so it can be checked against what is on
-screen, and it agrees with the `All` view by construction rather than by two calculations
-happening to match. `Current Price` is the price already fetched for the profit column, not a
-second lookup.
+**`Avg Cost Base per Unit` is the real cost base over the units**, `Grand Total Real Cost Base /
+Total Unit`, which is the same rule as the `All` view's column (`Total Investment / Total Unit`,
+where Total Investment is the same `Real_Total_Cost_Base` summed). The two views therefore show
+the same figure for every holding, and the same `Price Differences`. Reinvested lots carry no
+real cost, so DRIP units **lower** the average. It used to be `SUM(Unit x Cost Base Per Unit) /
+Total Unit`, which counted a DRIP lot at its notional cost base.
+
+> **To the cent, it follows the `All` view rather than the label above it.** Each lot row, and
+> so `Grand Total Real Cost Base`, is converted to AUD and rounded to the cent lot by lot. The
+> `All` view converts the summed figure once. For a holding in another currency the two can end a
+> cent apart: `SCHD`'s lots add to **$726.94**, while the `All` view's Total Investment is
+> **$726.93**. The average is worked from the unrounded conversion, rounded once, exactly as the
+> `All` view arrives at its figure. So both views show **$52.26** for SCHD, even though $726.94 /
+> 13.9086 would round to $52.27. Checked across all 13 holdings in the live portfolio: both views
+> agree on the average and on `Price Differences` for every one.
+
+`Current Price` is the price already fetched for the profit column, not a second lookup.
 
 A DRIP purchase is where the two cost-base totals separate: it has a `Total_Cost_Base` but a
 `Real_Total_Cost_Base` of `0`, so its whole current value counts as profit, and the percentage
