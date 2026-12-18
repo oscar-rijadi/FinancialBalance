@@ -2053,7 +2053,7 @@ A second, independent set of inputs below the table is what actually writes:
 
 | Field | Rule |
 | --- | --- |
-| `Pay_Date` | From the date picker, stored `yyyyMMdd`. |
+| `Pay_Date` | From the date picker, stored `yyyyMMdd`. The **Year** dropdown runs from two years back to **one year ahead** of today (2024–2027 in 2026), so a distribution announced ahead of its pay date, e.g. declared in December and paid in January, can be entered against the day it will actually be paid. It still opens on today's date. The extra year is added on this page only; the shared `Mdl1.Fill_Date` the other dated pages use still stops at the current year. |
 | `Full_Ticker` | Dropdown from `TblETFStocks`. |
 | `Portfolio_Code` | Dropdown from `TblETFStocksPortfolioCode`, with its `Description` beside it. |
 | `Currency` | Dropdown from `TblCurrCode`, defaulting to `AUD`. |

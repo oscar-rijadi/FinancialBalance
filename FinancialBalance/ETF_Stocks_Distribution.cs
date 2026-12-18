@@ -40,6 +40,15 @@ namespace FinancialBalance
         {
             FirstLoad = true;
             Mdl1.Fill_Date(CmbDD, CmbMM, CmbYear);
+            //A distribution is often announced, and entered, ahead of the day it is paid - one
+            //declared in December can pay in January - so this page's year list runs a year past
+            //today.  Added here rather than in the shared Fill_Date, which every other dated page
+            //uses and where a year still to come would be no use.
+            string TmpNextYear = (DateTime.Now.Year + 1).ToString("0000");
+            if (!CmbYear.Items.Contains(TmpNextYear))
+            {
+                CmbYear.Items.Add(TmpNextYear);
+            }
             CmbDD.Text = String.Format("{0:dd}", DateTime.Now);
             CmbMM.Text = String.Format("{0:MM}", DateTime.Now);
             CmbYear.Text = String.Format("{0:yyyy}", DateTime.Now);
